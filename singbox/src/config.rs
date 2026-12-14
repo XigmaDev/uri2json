@@ -190,10 +190,13 @@ impl SingBoxConfig {
                     "server": "dns-local"
                 }),
                 json!({
-                    "domain": [
-                        "raw.githubusercontent.com",
-                        "time.apple.com",
-                    ],
+                    // Keep GitHub out of FakeIP and avoid filtered local
+                    // answers when clients access the rule-set host.
+                    "domain": "raw.githubusercontent.com",
+                    "server": "remote"
+                }),
+                json!({
+                    "domain": "time.apple.com",
                     "server": "dns-local"
                 }),
                 json!({
@@ -236,10 +239,7 @@ impl SingBoxConfig {
         {
             rules.extend([
                 json!({
-                    "domain": [
-                        "raw.githubusercontent.com",
-                        "time.apple.com",
-                    ],
+                    "domain": "time.apple.com",
                     "server": "local"
                 }),
                 json!({
@@ -282,8 +282,7 @@ impl SingBoxConfig {
                     "rule_set": [
                         "geosite-category-public-tracker",
                         "geosite-category-ads",
-                        "geosite-category-ads-all",
-                        "geosite-google-ads"
+                        "geosite-category-ads-all"
                     ],
                     "action": "reject",
                     "method": "default"
@@ -316,7 +315,6 @@ impl SingBoxConfig {
                 "1d",
                 http_client
             ),
-            remote_rule_set("geosite-google-ads", "sing-geosite", "1d", http_client),
             remote_rule_set("geosite-category-ads", "sing-geosite", "1d", http_client),
             remote_rule_set(
                 "geosite-category-public-tracker",
@@ -414,7 +412,9 @@ fn remote_rule_set(tag: &str, repo: &str, update_interval: &str, http_client: bo
         "url": format!("https://raw.githubusercontent.com/SagerNet/{}/rule-set/{}.srs", repo, tag),
         "update_interval": update_interval
     });
-    if !http_client {
+    if http_client {
+        rule_set["http_client"] = json!(RULE_SET_HTTP_CLIENT);
+    } else {
         rule_set["download_detour"] = json!(RULE_SET_DETOUR);
     }
     rule_set
@@ -505,6 +505,36 @@ mod tests {
     const ALL_VERSIONS: [&str; 4] = ["1.11.0", "1.12.0", "1.13.0", "1.14.4"];
 
     #[test]
+    fn removed_rule_set_has_no_download_or_references() {
+        for version in ALL_VERSIONS {
+            let cfg = build(version, "trojan://pw@example.com:443");
+            assert!(!cfg.to_string().contains("geosite-google-ads"), "{version}");
+            let defined = tags(&cfg["route"]["rule_set"]);
+            for rule in cfg["route"]["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .chain(cfg["dns"]["rules"].as_array().unwrap())
+            {
+                if let Some(tag) = rule["rule_set"].as_str() {
+                    assert!(
+                        defined.iter().any(|defined| defined == tag),
+                        "{version}: {tag}"
+                    );
+                } else if let Some(references) = rule["rule_set"].as_array() {
+                    for tag in references {
+                        let tag = tag.as_str().unwrap();
+                        assert!(
+                            defined.iter().any(|defined| defined == tag),
+                            "{version}: {tag}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rule_set_download_options_follow_version() {
         let old = build("1.13.0", "trojan://pw@example.com:443");
         assert!(old.get("http_clients").is_none());
@@ -583,6 +613,54 @@ mod tests {
                 &json!({ "tag": "local", "type": "local" }),
                 "{version}"
             );
+        }
+    }
+
+    #[test]
+    fn rule_set_startup_uses_proxy_without_public_dot_bootstrap() {
+        for version in ALL_VERSIONS {
+            // Cover both ordinary outbounds and the WireGuard endpoint path.
+            for uri in [
+                "trojan://pw@example.com:443",
+                "wireguard://key@example.com:51820?publickey=pub&address=10.0.0.2/32",
+            ] {
+                let cfg = build(version, uri);
+                let servers = cfg["dns"]["servers"].as_array().unwrap();
+                let local_tag = if version == "1.11.0" {
+                    "dns-local"
+                } else {
+                    "local"
+                };
+                let local = servers.iter().find(|s| s["tag"] == local_tag).unwrap();
+                assert!(local["type"] == "local" || local["address"] == "local");
+                assert_eq!(servers[0]["detour"], "proxy", "{version}: {uri}");
+
+                for rule_set in cfg["route"]["rule_set"].as_array().unwrap() {
+                    if let Some(client_tag) = rule_set["http_client"].as_str() {
+                        let client = cfg["http_clients"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|client| client["tag"] == client_tag)
+                            .unwrap();
+                        assert_eq!(client["detour"], "proxy", "{version}: {uri}");
+                    } else {
+                        assert_eq!(rule_set["download_detour"], "proxy", "{version}: {uri}");
+                    }
+                }
+
+                // Simulate the first matching domain/FakeIP rule for a GitHub
+                // A query from TUN. It must use encrypted DNS via the proxy.
+                let rule = cfg["dns"]["rules"].as_array().unwrap().iter().find(|rule| {
+                    rule["domain"] == "raw.githubusercontent.com"
+                        || rule["domain"].as_array().is_some_and(|domains| {
+                            domains.iter().any(|d| d == "raw.githubusercontent.com")
+                        })
+                        || rule["inbound"] == "tun-in"
+                });
+                let server = rule.map(|r| &r["server"]).unwrap_or(&cfg["dns"]["final"]);
+                assert_eq!(server, "remote", "{version}: {uri}");
+            }
         }
     }
 
