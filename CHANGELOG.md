@@ -2,6 +2,15 @@
 
 All notable changes to this project. Versions match the git tags; each release is deployed automatically (see [docs/bot.md](docs/bot.md#deployment)).
 
+## [2.0.2]
+
+### Fixed
+
+- Removed the missing `geosite-google-ads.srs` download and its routing references. Its HTTP 404 response prevented sing-box from starting and canceled other rule-set downloads.
+- GitHub DNS queries now use remote DNS through the proxy instead of the local resolver, with an explicit rule before FakeIP on sing-box 1.11.
+- Each remote rule-set explicitly selects the proxy HTTP client on sing-box 1.14+.
+- Added regression coverage for DNS bootstrap, proxy downloads and rule-set references across sing-box 1.11–1.14. The five remaining rule-set URLs were verified successfully.
+
 ## [2.0.1]
 
 ### Fixed
@@ -70,6 +79,7 @@ Major release: a full review of the project, and support for sing-box 1.13 and 1
 
 The initial versions of the bot and converter, before this changelog was kept.
 
+[2.0.2]: https://github.com/XigmaDev/uri2json/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/XigmaDev/uri2json/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/XigmaDev/uri2json/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/XigmaDev/uri2json/releases/tag/v1.0.0
