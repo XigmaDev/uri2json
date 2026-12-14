@@ -32,3 +32,14 @@ cargo run -p singbox -- 1.14.4 'vless://uuid@host:443?security=tls&type=ws' conf
 ## Running the bot
 
 Copy `.env.template` to `.env`, set `TELOXIDE_TOKEN`, then `cargo run -p bot`.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [STRUCTURE.md](STRUCTURE.md) | Project layout, modules and data flow |
+| [docs/configuration.md](docs/configuration.md) | The generated sing-box config, section by section and per version |
+| [docs/protocols.md](docs/protocols.md) | Supported share-link formats and query parameters |
+| [docs/bot.md](docs/bot.md) | Bot commands, running locally and automated deployment |
+| [docs/development.md](docs/development.md) | Building, testing, the CLI, adding versions or protocols, releasing |
+| [CHANGELOG.md](CHANGELOG.md) | Release history and what changed |
